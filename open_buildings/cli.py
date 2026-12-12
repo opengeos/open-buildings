@@ -15,6 +15,11 @@ from datetime import datetime, timedelta
 from tabulate import tabulate
 import boto3  # Required for S3 operations
 
+try:
+    from osmnx._errors import InsufficientResponseError
+except ImportError:  # osmnx < 2.0
+    from osmnx.errors import InsufficientResponseError
+
 @click.group()
 def main():
     """CLI for Open Buildings operations."""
@@ -37,7 +42,18 @@ def handle_comma_separated(ctx, param, value):
     return value.split(',')
 
 def geocode(data: str):
-    location = osmnx.geocode_to_gdf(data)
+    """Geocode a place name to a GeoJSON feature.
+
+    Returns None if the geocoder finds no results for the given place name,
+    so callers can report the problem to the user instead of crashing with
+    a stack trace (see issue #55).
+    """
+    try:
+        location = osmnx.geocode_to_gdf(data)
+    except InsufficientResponseError:
+        return None
+    if location.empty:
+        return None
     geom = location.geometry[0]
     geojson = json.loads(json.dumps({"type": "Feature", "geometry": mapping(geom)})) # turn geom tuple into list by (de-)serialising
     return geojson
@@ -82,6 +98,8 @@ def get_buildings(geojson_input, dst, location, source, country_iso, silent, ove
         geojson_data = json.load(geojson_input)
     elif location:
         geojson_data = geocode(location)
+        if geojson_data is None:
+            raise click.ClickException(f"No results found for '{location}' - please try a different search term.")
     else:
         geojson_data = json.load(click.get_text_stream('stdin'))
     

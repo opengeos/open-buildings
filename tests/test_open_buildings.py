@@ -6,9 +6,13 @@ import json
 from shapely.geometry import shape, box, mapping
 import re
 import subprocess
+from unittest import mock
+
+from click.testing import CliRunner
+from osmnx._errors import InsufficientResponseError
 
 from open_buildings.download_buildings import download, geojson_to_wkt, geojson_to_quadkey, quadkey_to_geojson
-from open_buildings.cli import geocode
+from open_buildings.cli import geocode, main
 from open_buildings.settings import Source, Format, settings
 
 ###########################################################################
@@ -72,6 +76,20 @@ def test_geocode():
     geocoding_result = geocode('plymouth')
     assert geocoding_result["type"] == "Feature"
     assert shape(geocoding_result["geometry"]).bounds == (-4.2055324, 50.3327426, -4.0196056, 50.4441737)
+
+def test_geocode_no_results():
+    """ Tests that geocode() returns None (instead of raising) when the geocoder finds no results. """
+    with mock.patch("open_buildings.cli.osmnx.geocode_to_gdf", side_effect=InsufficientResponseError("Nominatim geocoder returned no results.")):
+        assert geocode('not a real place') is None
+
+def test_cli_get_buildings_location_no_results():
+    """ Tests that the CLI exits with a friendly error (and no stack trace) when --location cannot be geocoded. """
+    runner = CliRunner()
+    with mock.patch("open_buildings.cli.osmnx.geocode_to_gdf", side_effect=InsufficientResponseError("Nominatim geocoder returned no results.")):
+        result = runner.invoke(main, ["get_buildings", "--location", "not a real place"])
+    assert result.exit_code == 1
+    assert "No results found for 'not a real place'" in result.output
+    assert "Traceback" not in result.output
 
 @pytest.mark.integration
 @pytest.mark.flaky(reruns=NUM_RERUNS)
