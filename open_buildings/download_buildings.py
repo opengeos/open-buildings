@@ -34,6 +34,24 @@ def geojson_to_wkt(data: dict) -> str:
     geometry = shape(data['geometry'])
     return geometry.wkt
 
+def aoi_from_text(text: str) -> Dict[str, Any]:
+    """Parse an area of interest given as text into a GeoJSON feature dict.
+
+    The input can be either GeoJSON (as accepted by download() today) or a
+    WKT geometry string, e.g. 'POLYGON ((...))'. The two are easy to tell
+    apart: GeoJSON starts with '{', WKT starts with a geometry type keyword.
+
+    Raises ValueError if the text is neither valid GeoJSON nor valid WKT.
+    """
+    text = text.strip()
+    if text.startswith('{'):
+        return json.loads(text)
+    try:
+        geom = shapely.wkt.loads(text)
+    except Exception:
+        raise ValueError("Could not parse the AOI input as GeoJSON or WKT. Please provide a GeoJSON file or a WKT geometry string.") from None
+    return {"type": "Feature", "properties": {}, "geometry": mapping(geom)}
+
 def quadkey_to_geojson(quadkey: str) -> dict:
     # Convert the quadkey to tile coordinates
     tile = mercantile.quadkey_to_tile(quadkey)

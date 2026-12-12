@@ -7,7 +7,7 @@ import osmnx
 from shapely.geometry import shape, box, mapping
 import matplotlib.pyplot as plt
 from open_buildings.google.process import process_benchmark, process_geometries
-from open_buildings.download_buildings import download as download_buildings
+from open_buildings.download_buildings import download as download_buildings, aoi_from_text
 from open_buildings.overture.add_columns import process_parquet_files
 from open_buildings.overture.partition import process_db
 from open_buildings.settings import Source
@@ -52,8 +52,9 @@ def geocode(data: str):
 @click.option('--overwrite', default=False, is_flag=True, help='Overwrite the destination file if it already exists.')
 @click.option('-v', '--verbose', default=False, is_flag=True, help='Print detailed logs with timestamps.')
 def get_buildings(geojson_input, dst, location, source, country_iso, silent, overwrite, verbose):
-    """Tool to extract buildings in common geospatial formats from large archives of GeoParquet data online. GeoJSON
-    input can be provided as a file or piped in from stdin. If no GeoJSON input is provided, the tool will read from stdin.
+    """Tool to extract buildings in common geospatial formats from large archives of GeoParquet data online. The AOI
+    input can be provided as a file or piped in from stdin, either as GeoJSON or as a WKT geometry string. If no input
+    is provided, the tool will read from stdin.
 
     Right now the tool supports two sources of data: Google and Overture. The data comes from Cloud-Native Geospatial distributions
     on https://source.coop, that are partitioned by admin boundaries and use a quadkey for the spatial index. In time this tool will generalize
@@ -79,11 +80,11 @@ def get_buildings(geojson_input, dst, location, source, country_iso, silent, ove
         raise ValueError(f"Invalid source '{source}', accepted values are {', '.join(v.name.lower() for v in Source)}.")
     
     if geojson_input:
-        geojson_data = json.load(geojson_input)
+        geojson_data = aoi_from_text(geojson_input.read())
     elif location:
         geojson_data = geocode(location)
     else:
-        geojson_data = json.load(click.get_text_stream('stdin'))
+        geojson_data = aoi_from_text(click.get_text_stream('stdin').read())
     
     download_buildings(geojson_data, source=source, generate_sql=False, dst=dst, silent=silent, overwrite=overwrite, verbose=verbose, country_iso=country_iso)
 
