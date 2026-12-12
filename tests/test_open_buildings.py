@@ -6,9 +6,12 @@ import json
 from shapely.geometry import shape, box, mapping
 import re
 import subprocess
+from unittest import mock
 
-from open_buildings.download_buildings import download, geojson_to_wkt, geojson_to_quadkey, quadkey_to_geojson
-from open_buildings.cli import geocode
+from click.testing import CliRunner
+
+from open_buildings.download_buildings import download, geojson_to_wkt, geojson_to_quadkey, quadkey_to_geojson, aoi_from_text
+from open_buildings.cli import geocode, main
 from open_buildings.settings import Source, Format, settings
 
 ###########################################################################
@@ -58,6 +61,34 @@ def aoi() -> Dict[str, Any]:
 def test_geojson_to_wkt(aoi: Dict[str, Any]):
     """ Tests the geojson_to_wkt() function. """
     assert geojson_to_wkt(aoi) == 'POLYGON ((55.45280573412927 -4.6227964300457245, 55.45280573412927 -4.623440862045413, 55.453376761871795 -4.623440862045413, 55.453376761871795 -4.6227964300457245, 55.45280573412927 -4.6227964300457245))'
+
+def test_aoi_from_text_geojson(aoi: Dict[str, Any]):
+    """ Tests that aoi_from_text() parses GeoJSON text to the same dict as before. """
+    assert aoi_from_text(json.dumps(aoi)) == aoi
+
+def test_aoi_from_text_wkt(aoi: Dict[str, Any]):
+    """ Tests that aoi_from_text() parses a WKT polygon into an equivalent GeoJSON feature. """
+    wkt = geojson_to_wkt(aoi)
+    result = aoi_from_text(wkt)
+    assert result["type"] == "Feature"
+    assert shape(result["geometry"]).equals(shape(aoi["geometry"]))
+    assert geojson_to_wkt(result) == wkt # round-trips through the existing helpers
+
+def test_aoi_from_text_invalid():
+    """ Tests that aoi_from_text() raises a ValueError for input that is neither GeoJSON nor WKT. """
+    with pytest.raises(ValueError):
+        aoi_from_text("this is neither geojson nor wkt")
+
+def test_cli_get_buildings_wkt_input(aoi: Dict[str, Any], tmp_path: Path):
+    """ Tests that the CLI accepts a WKT file as AOI input (download itself is mocked, so no network is needed). """
+    input_path = tmp_path.joinpath("aoi.txt")
+    with open(input_path, "w") as f:
+        f.write(geojson_to_wkt(aoi))
+    with mock.patch("open_buildings.cli.download_buildings") as mock_download:
+        result = CliRunner().invoke(main, ["get_buildings", str(input_path), "--dst", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    passed_aoi = mock_download.call_args[0][0]
+    assert shape(passed_aoi["geometry"]).equals(shape(aoi["geometry"]))
 
 def test_geojson_to_quadkey(aoi: Dict[str, Any]):
     """ Tests geojson_to_quadkey() using a pre-established true value. """
